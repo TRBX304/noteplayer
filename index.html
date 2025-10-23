@@ -1,0 +1,293 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Note Player — 音の高さと長さを入力して再生</title>
+  <style>
+    body{font-family:system-ui,-apple-system,Segoe UI,Roboto,Helvetica,Arial;max-width:900px;margin:24px auto;padding:0 16px;color:#0b1220}
+    h1{font-size:20px;margin-bottom:6px}
+    .controls{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+    textarea{width:100%;height:240px;font-family:monospace;font-size:14px;padding:8px}
+    .row{display:flex;gap:8px;align-items:center}
+    label{font-size:13px}
+    button{padding:8px 12px;border-radius:6px;border:1px solid #cbd5e1;background:#eef2ff;cursor:pointer}
+    button:active{transform:translateY(1px)}
+    .example{background:#f8fafc;padding:10px;border-radius:6px;border:1px dashed #e2e8f0;margin-top:8px}
+    .highlight{background: linear-gradient(90deg,#fff7ed,#fffbe6);}    
+  </style>
+</head>
+<body>
+  <h1>Note Player</h1>
+  <p>各行に <code>音名 長さ</code> を書いて再生します。長さはビート（BPMに応じる）または末尾に <code>s</code> を付けて秒指定できます。休符は <code>R</code> または <code>rest</code>。</p>
+
+  <div class="controls">
+    <div class="row">
+      <label>BPM: <input id="bpm" type="number" value="90" min="30" max="300" style="width:72px"/></label>
+    </div>
+    <div class="row">
+      <label>音色: 
+        <select id="wave">
+          <option value="sine">sine</option>
+          <option value="square">square</option>
+          <option value="sawtooth">sawtooth</option>
+          <option value="triangle" selected>triangle</option>
+        </select>
+      </label>
+    </div>
+    <div class="row">
+      <label>音量: <input id="vol" type="range" min="0" max="1" step="0.01" value="0.6"/></label>
+    </div>
+    <div class="row">
+      <button id="playBtn">再生</button>
+      <button id="stopBtn">停止</button>
+      <button id="clearBtn">クリア</button>
+    </div>
+  </div>
+
+  <textarea id="sheet" spellcheck="false">C4 1
+E4 1
+G4 2
+R 0.5
+G3 1
+C4 1
+E4 1
+G4 2</textarea>
+
+  <div class="example">
+    <strong>使い方の例（1行ごと）</strong>
+    <pre>
+C4 1      ← C4 を 1 ビート
+D#4 0.5   ← D#4 を 0.5 ビート
+A3 0.25   ← 1/4 ビート
+R 0.5     ← 休符
+440 0.5s  ← 440Hz を 0.5秒（秒指定）
+    </pre>
+  </div>
+
+  <script>
+(function(){
+  // 音名 -> semitone offset from C0
+  const NOTE_NAMES = { 'C':0,'C#':1,'Db':1,'D':2,'D#':3,'Eb':3,'E':4,'F':5,'F#':6,'Gb':6,'G':7,'G#':8,'Ab':8,'A':9,'A#':10,'Bb':10,'B':11 };
+
+  function noteToFreq(note){
+    // note can be like C4, D#3, A4, or a raw frequency string like 440
+    if(!note) return null;
+    if(/^\d+(?:\.\d+)?$/.test(note)) return parseFloat(note);
+    // allow trailing punctuation
+    note = note.trim();
+    const m = note.match(/^([A-Ga-g][#b]?)(-?\d+)$/);
+    if(!m) return null;
+    const name = m[1].toUpperCase();
+    const octave = parseInt(m[2],10);
+    const semitoneFromC0 = octave * 12 + NOTE_NAMES[name];
+    // C0 is MIDI note 12? Actually MIDI note 0 = C-1, but use formula relative to A4
+    // MIDI number for note = semitoneFromC0 + 0 (C0 -> MIDI 12). We'll compute frequency from MIDI number.
+    const midi = semitoneFromC0 + 12; // C0 -> MIDI12
+    const freq = 440 * Math.pow(2, (midi - 69)/12);
+    return freq;
+  }
+
+  const sheetEl = document.getElementById('sheet');
+  const playBtn = document.getElementById('playBtn');
+  const stopBtn = document.getElementById('stopBtn');
+  const clearBtn = document.getElementById('clearBtn');
+  const bpmEl = document.getElementById('bpm');
+  const waveEl = document.getElementById('wave');
+  const volEl = document.getElementById('vol');
+
+  let audioCtx = null;
+  let scheduledNodes = [];
+  let highlightTimer = null;
+
+  function ensureCtx(){
+    if(!audioCtx){
+      audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    }
+  }
+
+  function parseSheet(text){
+    const lines = text.split(/\r?\n/);
+    const items = [];
+    for(let i=0;i<lines.length;i++){
+      const raw = lines[i].trim();
+      if(!raw) { items.push({type:'empty'}); continue; }
+      // split by whitespace
+      const parts = raw.split(/\s+/);
+      const pitch = parts[0];
+      const durRaw = parts[1] || '1';
+      let duration = null; // seconds
+      // if durRaw ends with s => seconds
+      if(/s$/.test(durRaw)){
+        const n = parseFloat(durRaw.slice(0,-1));
+        duration = isNaN(n)?null:n;
+      } else {
+        // treat as beats; convert later using BPM
+        const n = parseFloat(durRaw);
+        duration = isNaN(n)?null:n; // beats
+      }
+      items.push({type:'note', raw, pitch, duration, durRaw});
+    }
+    return items;
+  }
+
+  function secondsFor(itemBpm, duration){
+    // if duration is seconds (we mark by durRaw ending with s) the parse already returned seconds, but we can't detect that here -- use durRaw
+    return duration; // caller will handle beats vs seconds
+  }
+
+  function schedulePlayback(){
+    stopPlayback();
+    ensureCtx();
+    const items = parseSheet(sheetEl.value);
+    const bpm = Math.max(1, parseFloat(bpmEl.value)||90);
+    const waveform = waveEl.value || 'sine';
+    const masterGain = audioCtx.createGain();
+    masterGain.gain.value = parseFloat(volEl.value)||0.6;
+    masterGain.connect(audioCtx.destination);
+
+    let cursor = audioCtx.currentTime + 0.1; // slight delay to start
+    scheduledNodes = [];
+
+    // For highlighting
+    const lines = sheetEl.value.split(/\r?\n/);
+    let lineIndex = 0;
+
+    items.forEach((it, idx) => {
+      if(it.type!=='note'){ lineIndex++; return; }
+      const durRaw = it.durRaw;
+      let durSeconds;
+      if(/s$/.test(durRaw)){
+        durSeconds = parseFloat(durRaw.slice(0,-1)) || 0;
+      } else {
+        const beats = parseFloat(durRaw) || 1;
+        durSeconds = beats * (60 / bpm);
+      }
+
+      if(!it.pitch || /^R(?:EST)?$/i.test(it.pitch) || it.pitch==='0'){
+        // rest
+        cursor += durSeconds;
+      } else {
+        const freq = noteToFreq(it.pitch);
+        if(freq==null){
+          // invalid pitch, treat as rest
+          cursor += durSeconds;
+        } else {
+          const osc = audioCtx.createOscillator();
+          const g = audioCtx.createGain();
+          osc.type = waveform;
+          osc.frequency.value = freq;
+          // envelope
+          const attack = Math.min(0.03, durSeconds*0.2);
+          const release = Math.min(0.05, durSeconds*0.2);
+          g.gain.setValueAtTime(0.0001, cursor);
+          g.gain.exponentialRampToValueAtTime(1.0, cursor + attack);
+          g.gain.setValueAtTime(1.0, cursor + attack);
+          g.gain.exponentialRampToValueAtTime(0.0001, cursor + durSeconds - release);
+
+          osc.connect(g);
+          g.connect(masterGain);
+
+          osc.start(cursor);
+          osc.stop(cursor + durSeconds + 0.02);
+
+          scheduledNodes.push({osc, g});
+
+          cursor += durSeconds;
+        }
+      }
+      lineIndex++;
+    });
+
+    // start highlight timer
+    startHighlighting(items, bpm);
+  }
+
+  function stopPlayback(){
+    if(scheduledNodes && scheduledNodes.length){
+      scheduledNodes.forEach(n => {
+        try{ n.osc.stop(); }catch(e){}
+        try{ n.gain && n.gain.disconnect(); }catch(e){}
+      });
+    }
+    scheduledNodes = [];
+    stopHighlighting();
+  }
+
+  function startHighlighting(items, bpm){
+    const lines = sheetEl.value.split(/\r?\n/);
+    // compute time ranges per line
+    const ranges = [];
+    let t = 0; // in seconds from start
+    items.forEach(it => {
+      if(it.type!=='note'){ ranges.push([t,t]); return; }
+      const durRaw = it.durRaw;
+      let durSeconds;
+      if(/s$/.test(durRaw)) durSeconds = parseFloat(durRaw.slice(0,-1))||0;
+      else durSeconds = (parseFloat(durRaw)||1) * (60 / bpm);
+      ranges.push([t,t+durSeconds]);
+      t += durSeconds;
+    });
+
+    const startTime = performance.now();
+    if(highlightTimer) cancelAnimationFrame(highlightTimer);
+
+    function tick(){
+      const elapsed = (performance.now() - startTime)/1000;
+      // find index
+      let idx = 0;
+      for(let i=0;i<ranges.length;i++){
+        if(elapsed >= ranges[i][0] && elapsed < ranges[i][1]){ idx = i; break; }
+        if(elapsed >= ranges[i][1]) idx = i+1;
+      }
+      // update DOM by wrapping current line in highlight via selection
+      updateHighlight(idx);
+      // keep animating while elapsed < total
+      if(elapsed < ranges[ranges.length-1][1] + 0.05) {
+        highlightTimer = requestAnimationFrame(tick);
+      } else {
+        updateHighlight(-1);
+      }
+    }
+    highlightTimer = requestAnimationFrame(tick);
+  }
+
+  function stopHighlighting(){
+    if(highlightTimer) cancelAnimationFrame(highlightTimer);
+    highlightTimer = null;
+    updateHighlight(-1);
+  }
+
+  function updateHighlight(activeIdx){
+    // simple approach: replace textarea content with highlighted HTML isn't trivial. We'll simulate highlight by selecting the line.
+    // Find start position of line
+    const lines = sheetEl.value.split(/\r?\n/);
+    if(activeIdx<0 || activeIdx>=lines.length){ sheetEl.style.background = ''; return; }
+    // compute selection range
+    let start = 0;
+    for(let i=0;i<activeIdx;i++) start += lines[i].length + 1; // +1 for newline
+    const end = start + lines[activeIdx].length;
+    try{
+      sheetEl.focus();
+      sheetEl.setSelectionRange(start, end);
+    }catch(e){ }
+  }
+
+  playBtn.addEventListener('click', async ()=>{
+    // resume audio context on user gesture
+    ensureCtx();
+    if(audioCtx.state === 'suspended') await audioCtx.resume();
+    schedulePlayback();
+  });
+  stopBtn.addEventListener('click', ()=>{
+    stopPlayback();
+    if(audioCtx && audioCtx.state !== 'closed'){
+      // don't close to allow resume
+    }
+  });
+  clearBtn.addEventListener('click', ()=>{ sheetEl.value = ''; });
+
+})();
+  </script>
+</body>
+</html>
