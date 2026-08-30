@@ -1,293 +1,434 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="ja">
 <head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width,initial-scale=1" />
-  <title>Note Player — 音の高さと長さを入力して再生</title>
-  <style>
-    body{font-family:system-ui,-apple-system,Segoe UI,Roboto,Helvetica,Arial;max-width:900px;margin:24px auto;padding:0 16px;color:#0b1220}
-    h1{font-size:20px;margin-bottom:6px}
-    .controls{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}
-    textarea{width:100%;height:240px;font-family:monospace;font-size:14px;padding:8px}
-    .row{display:flex;gap:8px;align-items:center}
-    label{font-size:13px}
-    button{padding:8px 12px;border-radius:6px;border:1px solid #cbd5e1;background:#eef2ff;cursor:pointer}
-    button:active{transform:translateY(1px)}
-    .example{background:#f8fafc;padding:10px;border-radius:6px;border:1px dashed #e2e8f0;margin-top:8px}
-    .highlight{background: linear-gradient(90deg,#fff7ed,#fffbe6);}    
-  </style>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Note Player</title>
+<style>
+  :root{
+    --bg:#14161c; --panel:#1c1f28; --border:#2c3040; --text:#e8e9ee;
+    --muted:#8a8fa3; --accent:#6fa8ff; --accent2:#ff9f6f; --white-key:#f4f5f8; --black-key:#1a1c22;
+  }
+  *{box-sizing:border-box;}
+  body{
+    margin:0; padding:24px; background:var(--bg); color:var(--text);
+    font-family:"Hiragino Kaku Gothic ProN","Yu Gothic",system-ui,sans-serif;
+  }
+  h1{font-size:18px; margin:0 0 4px;}
+  .sub{color:var(--muted); font-size:12px; margin-bottom:20px;}
+  .panel{
+    background:var(--panel); border:1px solid var(--border); border-radius:10px;
+    padding:16px; margin-bottom:16px;
+  }
+  .row{display:flex; gap:16px; flex-wrap:wrap; align-items:center; margin-bottom:10px;}
+  label{font-size:12px; color:var(--muted); display:flex; flex-direction:column; gap:4px;}
+  input[type=number], select{
+    background:#10121a; color:var(--text); border:1px solid var(--border);
+    border-radius:6px; padding:6px 8px; font-size:13px; width:90px;
+  }
+  input[type=range]{width:120px;}
+
+  .editor-wrap{position:relative; width:100%; height:260px; margin-bottom:4px;}
+  .editor-wrap textarea, .editor-wrap pre.highlight-layer{
+    position:absolute; top:0; left:0; width:100%; height:100%; margin:0;
+    padding:12px; border:1px solid var(--border); border-radius:8px;
+    font-family:"SF Mono","Consolas",monospace; font-size:14px; line-height:1.6;
+    white-space:pre-wrap; word-wrap:break-word; overflow:auto; box-sizing:border-box;
+  }
+  pre.highlight-layer{
+    color:var(--text); background:#10121a; z-index:1; pointer-events:none;
+  }
+  pre.highlight-layer .hl-note{
+    background:var(--accent); color:#0c1220; border-radius:3px; padding:0 2px;
+  }
+  textarea#score{
+    position:relative; z-index:2; background:transparent; color:transparent;
+    caret-color:#fff; resize:none;
+  }
+
+  button{
+    background:#252938; color:var(--text); border:1px solid var(--border);
+    border-radius:6px; padding:8px 16px; font-size:13px; cursor:pointer;
+  }
+  button:hover{background:#2f3446;}
+  button.primary{background:var(--accent); color:#0c1220; border-color:var(--accent); font-weight:600;}
+  button.primary:hover{filter:brightness(1.08);}
+  .status{font-size:12px; color:var(--accent2); min-height:16px; margin-top:6px;}
+  .keyboard-wrap{overflow-x:auto; padding-bottom:6px;}
+  .keyboard{position:relative; height:140px; display:flex; user-select:none; width:max-content; touch-action:none;}
+  .white-key{
+    width:40px; height:140px; background:var(--white-key); border:1px solid #999;
+    border-radius:0 0 4px 4px; position:relative; z-index:1; display:flex;
+    align-items:flex-end; justify-content:center; padding-bottom:6px; font-size:10px;
+    color:#333; cursor:pointer;
+  }
+  .white-key.active{background:var(--accent);}
+  .black-key{
+    width:26px; height:88px; background:var(--black-key); position:absolute; top:0;
+    z-index:2; border-radius:0 0 3px 3px; cursor:pointer; margin-left:-13px;
+    display:flex; align-items:flex-end; justify-content:center; padding-bottom:5px;
+    font-size:9px; color:#ccc;
+  }
+  .black-key.active{background:var(--accent2);}
+  .kb-controls{display:flex; align-items:center; gap:10px; margin-bottom:10px; font-size:12px; color:var(--muted); flex-wrap:wrap;}
+  .kb-hint{font-size:11px; color:var(--muted); margin-top:8px; line-height:1.6;}
+  .checkbox-row{display:flex; align-items:center; gap:6px; font-size:12px; color:var(--muted);}
+  code{background:#10121a; padding:1px 5px; border-radius:4px; font-size:12px;}
+</style>
 </head>
 <body>
-  <h1>Note Player</h1>
-  <p>各行に <code>音名 長さ</code> を書いて再生します。長さはビート（BPMに応じる）または末尾に <code>s</code> を付けて秒指定できます。休符は <code>R</code> または <code>rest</code>。</p>
 
-  <div class="controls">
-    <div class="row">
-      <label>BPM: <input id="bpm" type="number" value="90" min="30" max="300" style="width:72px"/></label>
-    </div>
-    <div class="row">
-      <label>音色: 
-        <select id="wave">
-          <option value="sine">sine</option>
-          <option value="square">square</option>
-          <option value="sawtooth">sawtooth</option>
-          <option value="triangle" selected>triangle</option>
-        </select>
-      </label>
-    </div>
-    <div class="row">
-      <label>音量: <input id="vol" type="range" min="0" max="1" step="0.01" value="0.6"/></label>
-    </div>
-    <div class="row">
-      <button id="playBtn">再生</button>
-      <button id="stopBtn">停止</button>
-      <button id="clearBtn">クリア</button>
-    </div>
+<h1>Note Player</h1>
+<div class="sub">音名と長さを1行ずつ入力して再生。コメントアウト</div>
+
+<div class="panel">
+  <div class="row">
+    <label>BPM<input type="number" id="bpm" value="120" min="20" max="300"></label>
+    <label>音色
+      <select id="wave">
+        <option value="sine">sine</option>
+        <option value="square">square</option>
+        <option value="sawtooth">sawtooth</option>
+        <option value="triangle" selected>triangle</option>
+      </select>
+    </label>
+    <label>音量<input type="range" id="volume" min="0" max="1" step="0.01" value="0.5"></label>
+    <label class="checkbox-row" style="flex-direction:row; margin-top:14px;">
+      <input type="checkbox" id="loop"> ループ再生
+    </label>
   </div>
 
-  <textarea id="sheet" spellcheck="false">C4 1
+  <div class="editor-wrap">
+    <pre class="highlight-layer" id="highlightLayer" aria-hidden="true"></pre><textarea id="score" spellcheck="false">C4 1
 E4 1
 G4 2
 R 0.5
 G3 1
 C4 1
 E4 1
-G4 2</textarea>
-
-  <div class="example">
-    <strong>使い方の例（1行ごと）</strong>
-    <pre>
-C4 1      ← C4 を 1 ビート
-D#4 0.5   ← D#4 を 0.5 ビート
-A3 0.25   ← 1/4 ビート
-R 0.5     ← 休符
-440 0.5s  ← 440Hz を 0.5秒（秒指定）
-    </pre>
+G4 2
+// ここはコメント。再生時は無視されます
+# こう書いてもコメントになります
+A4 0.5 // 行末コメントもOK</textarea>
   </div>
 
-  <script>
-(function(){
-  // 音名 -> semitone offset from C0
-  const NOTE_NAMES = { 'C':0,'C#':1,'Db':1,'D':2,'D#':3,'Eb':3,'E':4,'F':5,'F#':6,'Gb':6,'G':7,'G#':8,'Ab':8,'A':9,'A#':10,'Bb':10,'B':11 };
+  <div class="row" style="margin-top:10px;">
+    <button class="primary" id="play">再生</button>
+    <button id="stop">停止</button>
+    <button id="clear">クリア</button>
+    <button id="save">保存</button>
+    <button id="load">読込</button>
+  </div>
+  <div class="status" id="status"></div>
+</div>
 
-  function noteToFreq(note){
-    // note can be like C4, D#3, A4, or a raw frequency string like 440
-    if(!note) return null;
-    if(/^\d+(?:\.\d+)?$/.test(note)) return parseFloat(note);
-    // allow trailing punctuation
-    note = note.trim();
-    const m = note.match(/^([A-Ga-g][#b]?)(-?\d+)$/);
-    if(!m) return null;
-    const name = m[1].toUpperCase();
-    const octave = parseInt(m[2],10);
-    const semitoneFromC0 = octave * 12 + NOTE_NAMES[name];
-    // C0 is MIDI note 12? Actually MIDI note 0 = C-1, but use formula relative to A4
-    // MIDI number for note = semitoneFromC0 + 0 (C0 -> MIDI 12). We'll compute frequency from MIDI number.
-    const midi = semitoneFromC0 + 12; // C0 -> MIDI12
-    const freq = 440 * Math.pow(2, (midi - 69)/12);
-    return freq;
+<div class="panel">
+  <div class="kb-controls">
+    確認用キーボード —
+    <button id="octDown">オクターブ ↓</button>
+    <span id="octLabel">C3〜B4</span>
+    <button id="octUp">オクターブ ↑</button>
+    <label class="checkbox-row" style="margin-left:12px;">
+      <input type="checkbox" id="recordMode"> 弾いた音を譜面に追記(長さは押した時間を自動記録)
+    </label>
+  </div>
+  <div class="keyboard-wrap">
+    <div class="keyboard" id="keyboard"></div>
+  </div>
+  <div class="kb-hint">
+    PCキーボード: 白鍵 <code>A S D F G H J K</code> / 黒鍵 <code>W E T Y U</code>(押している間だけ発音、離すと止まります)
+  </div>
+</div>
+
+<script>
+const NOTE_INDEX = {C:0,'C#':1,Db:1,D:2,'D#':3,Eb:3,E:4,F:5,'F#':6,Gb:6,G:7,'G#':8,Ab:8,A:9,'A#':10,Bb:10,B:11};
+
+function noteNameToFreq(name){
+  const m = name.match(/^([A-Ga-g])(#|b)?(-?\d+)$/);
+  if(!m) return null;
+  const letter = m[1].toUpperCase();
+  const acc = m[2] || '';
+  const octave = parseInt(m[3],10);
+  const key = letter + acc;
+  if(!(key in NOTE_INDEX)) return null;
+  const semitone = NOTE_INDEX[key];
+  const midi = (octave+1)*12 + semitone;
+  return 440 * Math.pow(2, (midi-69)/12);
+}
+
+// Parse one raw line. Returns null for comments/blank/invalid lines.
+// tokenStart/tokenEnd are character offsets of the pitch token WITHIN the raw line,
+// used for highlighting.
+function parseLine(raw){
+  const commentIdx = raw.indexOf('//');
+  const working = commentIdx !== -1 ? raw.slice(0, commentIdx) : raw;
+  const m = working.match(/^(\s*)(\S+)(\s+)(\S+)/);
+  if(!m) return null;
+  const leadingWs = m[1];
+  const tok = m[2];
+  const durTok = m[4];
+  if(tok.startsWith('#')) return null;
+
+  const tokenStart = leadingWs.length;
+  const tokenEnd = tokenStart + tok.length;
+
+  const bpm = parseFloat(document.getElementById('bpm').value) || 120;
+  let seconds;
+  if(/^-?\d+(\.\d+)?s$/i.test(durTok)){
+    seconds = parseFloat(durTok);
+  } else {
+    const beats = parseFloat(durTok);
+    if(isNaN(beats)) return null;
+    seconds = beats * (60/bpm);
   }
 
-  const sheetEl = document.getElementById('sheet');
-  const playBtn = document.getElementById('playBtn');
-  const stopBtn = document.getElementById('stopBtn');
-  const clearBtn = document.getElementById('clearBtn');
-  const bpmEl = document.getElementById('bpm');
-  const waveEl = document.getElementById('wave');
-  const volEl = document.getElementById('vol');
-
-  let audioCtx = null;
-  let scheduledNodes = [];
-  let highlightTimer = null;
-
-  function ensureCtx(){
-    if(!audioCtx){
-      audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  const isRest = /^(r|rest)$/i.test(tok);
+  let freq = null;
+  if(!isRest){
+    if(/^\d+(\.\d+)?$/.test(tok)){
+      freq = parseFloat(tok);
+    } else {
+      freq = noteNameToFreq(tok);
     }
+    if(freq === null) return null;
   }
+  return {rest:isRest, freq, seconds, tokenStart, tokenEnd};
+}
 
-  function parseSheet(text){
-    const lines = text.split(/\r?\n/);
-    const items = [];
+let audioCtx = null;
+function getCtx(){
+  if(!audioCtx) audioCtx = new (window.AudioContext||window.webkitAudioContext)();
+  return audioCtx;
+}
+
+function playTone(freq, seconds, atTime){
+  const ctx = getCtx();
+  const osc = ctx.createOscillator();
+  const gain = ctx.createGain();
+  osc.type = document.getElementById('wave').value;
+  osc.frequency.value = freq;
+  const vol = parseFloat(document.getElementById('volume').value);
+  const start = atTime !== undefined ? atTime : ctx.currentTime;
+  const attack = 0.01, release = Math.min(0.03, seconds*0.3);
+  gain.gain.setValueAtTime(0, start);
+  gain.gain.linearRampToValueAtTime(vol, start+attack);
+  gain.gain.setValueAtTime(vol, start+seconds-release);
+  gain.gain.linearRampToValueAtTime(0, start+seconds);
+  osc.connect(gain).connect(ctx.destination);
+  osc.start(start);
+  osc.stop(start+seconds+0.02);
+}
+
+// ---- Highlight overlay ----
+function escapeHtml(s){
+  return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+}
+function updateHighlightLayer(text, hlStart, hlEnd){
+  let html;
+  if(hlStart == null){
+    html = escapeHtml(text);
+  } else {
+    html = escapeHtml(text.slice(0,hlStart)) +
+           '<span class="hl-note">' + escapeHtml(text.slice(hlStart,hlEnd)) + '</span>' +
+           escapeHtml(text.slice(hlEnd));
+  }
+  document.getElementById('highlightLayer').innerHTML = html + '\n';
+}
+
+const scoreTa = document.getElementById('score');
+const hlLayer = document.getElementById('highlightLayer');
+scoreTa.addEventListener('input', ()=> updateHighlightLayer(scoreTa.value, null, null));
+scoreTa.addEventListener('scroll', ()=>{
+  hlLayer.scrollTop = scoreTa.scrollTop;
+  hlLayer.scrollLeft = scoreTa.scrollLeft;
+});
+updateHighlightLayer(scoreTa.value, null, null);
+
+// ---- Playback with highlighting + loop ----
+let playToken = 0;
+async function playScore(){
+  const myToken = ++playToken;
+  const statusEl = document.getElementById('status');
+  do {
+    const lines = scoreTa.value.split('\n');
+    let charOffset = 0;
     for(let i=0;i<lines.length;i++){
-      const raw = lines[i].trim();
-      if(!raw) { items.push({type:'empty'}); continue; }
-      // split by whitespace
-      const parts = raw.split(/\s+/);
-      const pitch = parts[0];
-      const durRaw = parts[1] || '1';
-      let duration = null; // seconds
-      // if durRaw ends with s => seconds
-      if(/s$/.test(durRaw)){
-        const n = parseFloat(durRaw.slice(0,-1));
-        duration = isNaN(n)?null:n;
-      } else {
-        // treat as beats; convert later using BPM
-        const n = parseFloat(durRaw);
-        duration = isNaN(n)?null:n; // beats
-      }
-      items.push({type:'note', raw, pitch, duration, durRaw});
+      if(playToken !== myToken) return;
+      const lineText = lines[i];
+      const lineStart = charOffset;
+      charOffset += lineText.length + 1;
+      const parsed = parseLine(lineText);
+      if(!parsed){ continue; }
+      updateHighlightLayer(scoreTa.value, lineStart+parsed.tokenStart, lineStart+parsed.tokenEnd);
+      statusEl.textContent = `再生中: ${i+1}行目 — ${lineText.trim()}`;
+      if(!parsed.rest) playTone(parsed.freq, parsed.seconds);
+      await new Promise(r=>setTimeout(r, parsed.seconds*1000));
     }
-    return items;
+  } while(playToken === myToken && document.getElementById('loop').checked);
+  if(playToken === myToken){
+    statusEl.textContent = '再生終了';
+    updateHighlightLayer(scoreTa.value, null, null);
   }
+}
 
-  function secondsFor(itemBpm, duration){
-    // if duration is seconds (we mark by durRaw ending with s) the parse already returned seconds, but we can't detect that here -- use durRaw
-    return duration; // caller will handle beats vs seconds
+document.getElementById('play').addEventListener('click', playScore);
+document.getElementById('stop').addEventListener('click', ()=>{
+  playToken++;
+  document.getElementById('status').textContent = '停止しました';
+  updateHighlightLayer(scoreTa.value, null, null);
+});
+document.getElementById('clear').addEventListener('click', ()=>{
+  playToken++;
+  scoreTa.value = '';
+  updateHighlightLayer(scoreTa.value, null, null);
+});
+document.getElementById('save').addEventListener('click', ()=>{
+  localStorage.setItem('noteplayer_score', scoreTa.value);
+  document.getElementById('status').textContent = '保存しました';
+});
+document.getElementById('load').addEventListener('click', ()=>{
+  const v = localStorage.getItem('noteplayer_score');
+  if(v !== null){
+    scoreTa.value = v;
+    updateHighlightLayer(scoreTa.value, null, null);
+    document.getElementById('status').textContent = '読み込みました';
+  } else {
+    document.getElementById('status').textContent = '保存データがありません';
   }
+});
 
-  function schedulePlayback(){
-    stopPlayback();
-    ensureCtx();
-    const items = parseSheet(sheetEl.value);
-    const bpm = Math.max(1, parseFloat(bpmEl.value)||90);
-    const waveform = waveEl.value || 'sine';
-    const masterGain = audioCtx.createGain();
-    masterGain.gain.value = parseFloat(volEl.value)||0.6;
-    masterGain.connect(audioCtx.destination);
+// ---- Virtual keyboard (sustain while held) ----
+const WHITE_SEQ = ['C','D','E','F','G','A','B'];
+const BLACK_AFTER = {C:'C#',D:'D#',F:'F#',G:'G#',A:'A#'};
+let baseOctave = 3;
+const KEY_MAP = {};
+const KEYROW_WHITE = ['a','s','d','f','g','h','j','k'];
+const BLACK_KEY_ORDER = ['C#','D#',null,'F#','G#','A#'];
+const KEYROW_BLACK = ['w','e', null, 't','y','u'];
 
-    let cursor = audioCtx.currentTime + 0.1; // slight delay to start
-    scheduledNodes = [];
+function buildKeyboard(){
+  const kb = document.getElementById('keyboard');
+  kb.innerHTML = '';
+  document.getElementById('octLabel').textContent = `C${baseOctave}〜B${baseOctave+1}`;
+  Object.keys(KEY_MAP).forEach(k=>delete KEY_MAP[k]);
 
-    // For highlighting
-    const lines = sheetEl.value.split(/\r?\n/);
-    let lineIndex = 0;
+  const octaves = [baseOctave, baseOctave+1];
+  let whiteIdx = 0;
+  octaves.forEach(oct=>{
+    WHITE_SEQ.forEach((letter)=>{
+      const noteName = letter+oct;
+      const wkey = document.createElement('div');
+      wkey.className = 'white-key';
+      wkey.dataset.note = noteName;
+      wkey.textContent = noteName;
+      kb.appendChild(wkey);
 
-    items.forEach((it, idx) => {
-      if(it.type!=='note'){ lineIndex++; return; }
-      const durRaw = it.durRaw;
-      let durSeconds;
-      if(/s$/.test(durRaw)){
-        durSeconds = parseFloat(durRaw.slice(0,-1)) || 0;
-      } else {
-        const beats = parseFloat(durRaw) || 1;
-        durSeconds = beats * (60 / bpm);
-      }
+      if(oct === octaves[0] && KEYROW_WHITE[whiteIdx]) KEY_MAP[KEYROW_WHITE[whiteIdx]] = noteName;
 
-      if(!it.pitch || /^R(?:EST)?$/i.test(it.pitch) || it.pitch==='0'){
-        // rest
-        cursor += durSeconds;
-      } else {
-        const freq = noteToFreq(it.pitch);
-        if(freq==null){
-          // invalid pitch, treat as rest
-          cursor += durSeconds;
-        } else {
-          const osc = audioCtx.createOscillator();
-          const g = audioCtx.createGain();
-          osc.type = waveform;
-          osc.frequency.value = freq;
-          // envelope
-          const attack = Math.min(0.03, durSeconds*0.2);
-          const release = Math.min(0.05, durSeconds*0.2);
-          g.gain.setValueAtTime(0.0001, cursor);
-          g.gain.exponentialRampToValueAtTime(1.0, cursor + attack);
-          g.gain.setValueAtTime(1.0, cursor + attack);
-          g.gain.exponentialRampToValueAtTime(0.0001, cursor + durSeconds - release);
-
-          osc.connect(g);
-          g.connect(masterGain);
-
-          osc.start(cursor);
-          osc.stop(cursor + durSeconds + 0.02);
-
-          scheduledNodes.push({osc, g});
-
-          cursor += durSeconds;
+      if(BLACK_AFTER[letter]){
+        const blackName = BLACK_AFTER[letter]+oct;
+        const bkey = document.createElement('div');
+        bkey.className = 'black-key';
+        bkey.dataset.note = blackName;
+        bkey.textContent = blackName;
+        bkey.style.left = ((whiteIdx+1)*40)+'px';
+        kb.appendChild(bkey);
+        if(oct === octaves[0]){
+          const bi = BLACK_KEY_ORDER.indexOf(BLACK_AFTER[letter]);
+          if(bi !== -1 && KEYROW_BLACK[bi]) KEY_MAP[KEYROW_BLACK[bi]] = blackName;
         }
       }
-      lineIndex++;
+      whiteIdx++;
     });
-
-    // start highlight timer
-    startHighlighting(items, bpm);
-  }
-
-  function stopPlayback(){
-    if(scheduledNodes && scheduledNodes.length){
-      scheduledNodes.forEach(n => {
-        try{ n.osc.stop(); }catch(e){}
-        try{ n.gain && n.gain.disconnect(); }catch(e){}
-      });
-    }
-    scheduledNodes = [];
-    stopHighlighting();
-  }
-
-  function startHighlighting(items, bpm){
-    const lines = sheetEl.value.split(/\r?\n/);
-    // compute time ranges per line
-    const ranges = [];
-    let t = 0; // in seconds from start
-    items.forEach(it => {
-      if(it.type!=='note'){ ranges.push([t,t]); return; }
-      const durRaw = it.durRaw;
-      let durSeconds;
-      if(/s$/.test(durRaw)) durSeconds = parseFloat(durRaw.slice(0,-1))||0;
-      else durSeconds = (parseFloat(durRaw)||1) * (60 / bpm);
-      ranges.push([t,t+durSeconds]);
-      t += durSeconds;
-    });
-
-    const startTime = performance.now();
-    if(highlightTimer) cancelAnimationFrame(highlightTimer);
-
-    function tick(){
-      const elapsed = (performance.now() - startTime)/1000;
-      // find index
-      let idx = 0;
-      for(let i=0;i<ranges.length;i++){
-        if(elapsed >= ranges[i][0] && elapsed < ranges[i][1]){ idx = i; break; }
-        if(elapsed >= ranges[i][1]) idx = i+1;
-      }
-      // update DOM by wrapping current line in highlight via selection
-      updateHighlight(idx);
-      // keep animating while elapsed < total
-      if(elapsed < ranges[ranges.length-1][1] + 0.05) {
-        highlightTimer = requestAnimationFrame(tick);
-      } else {
-        updateHighlight(-1);
-      }
-    }
-    highlightTimer = requestAnimationFrame(tick);
-  }
-
-  function stopHighlighting(){
-    if(highlightTimer) cancelAnimationFrame(highlightTimer);
-    highlightTimer = null;
-    updateHighlight(-1);
-  }
-
-  function updateHighlight(activeIdx){
-    // simple approach: replace textarea content with highlighted HTML isn't trivial. We'll simulate highlight by selecting the line.
-    // Find start position of line
-    const lines = sheetEl.value.split(/\r?\n/);
-    if(activeIdx<0 || activeIdx>=lines.length){ sheetEl.style.background = ''; return; }
-    // compute selection range
-    let start = 0;
-    for(let i=0;i<activeIdx;i++) start += lines[i].length + 1; // +1 for newline
-    const end = start + lines[activeIdx].length;
-    try{
-      sheetEl.focus();
-      sheetEl.setSelectionRange(start, end);
-    }catch(e){ }
-  }
-
-  playBtn.addEventListener('click', async ()=>{
-    // resume audio context on user gesture
-    ensureCtx();
-    if(audioCtx.state === 'suspended') await audioCtx.resume();
-    schedulePlayback();
   });
-  stopBtn.addEventListener('click', ()=>{
-    stopPlayback();
-    if(audioCtx && audioCtx.state !== 'closed'){
-      // don't close to allow resume
-    }
-  });
-  clearBtn.addEventListener('click', ()=>{ sheetEl.value = ''; });
+  kb.style.width = (whiteIdx*40 + 20)+'px';
+}
+buildKeyboard();
 
-})();
-  </script>
+const activeNotes = {};
+
+function noteOn(noteName, el){
+  if(!noteName || activeNotes[noteName]) return;
+  const freq = noteNameToFreq(noteName);
+  if(freq === null) return;
+  const ctx = getCtx();
+  const osc = ctx.createOscillator();
+  const gain = ctx.createGain();
+  osc.type = document.getElementById('wave').value;
+  osc.frequency.value = freq;
+  const vol = parseFloat(document.getElementById('volume').value);
+  const now = ctx.currentTime;
+  gain.gain.setValueAtTime(0, now);
+  gain.gain.linearRampToValueAtTime(vol, now+0.015);
+  osc.connect(gain).connect(ctx.destination);
+  osc.start(now);
+  activeNotes[noteName] = {osc, gain, startTime: performance.now()};
+  if(el) el.classList.add('active');
+}
+
+function noteOff(noteName, el){
+  const entry = activeNotes[noteName];
+  if(!entry) return;
+  const ctx = getCtx();
+  const now = ctx.currentTime;
+  entry.gain.gain.cancelScheduledValues(now);
+  entry.gain.gain.setValueAtTime(entry.gain.gain.value, now);
+  entry.gain.gain.linearRampToValueAtTime(0, now+0.05);
+  entry.osc.stop(now+0.08);
+  const heldMs = performance.now() - entry.startTime;
+  delete activeNotes[noteName];
+  if(el) el.classList.remove('active');
+
+  if(document.getElementById('recordMode').checked){
+    const seconds = Math.max(0.1, Math.round((heldMs/1000)*20)/20);
+    const insertion = `${noteName} ${seconds}s\n`;
+    const pos = scoreTa.selectionEnd ?? scoreTa.value.length;
+    scoreTa.value = scoreTa.value.slice(0,pos) + insertion + scoreTa.value.slice(pos);
+    scoreTa.setSelectionRange(pos+insertion.length, pos+insertion.length);
+    updateHighlightLayer(scoreTa.value, null, null);
+  }
+}
+
+const kbEl = document.getElementById('keyboard');
+kbEl.addEventListener('pointerdown', e=>{
+  const el = e.target.closest('.white-key,.black-key');
+  if(!el) return;
+  el.setPointerCapture(e.pointerId);
+  noteOn(el.dataset.note, el);
+});
+kbEl.addEventListener('pointerup', e=>{
+  const el = e.target.closest('.white-key,.black-key');
+  if(!el) return;
+  noteOff(el.dataset.note, el);
+});
+kbEl.addEventListener('pointercancel', e=>{
+  const el = e.target.closest('.white-key,.black-key');
+  if(el) noteOff(el.dataset.note, el);
+});
+
+document.addEventListener('keydown', e=>{
+  if(e.repeat) return;
+  if(document.activeElement === scoreTa) return;
+  const note = KEY_MAP[e.key.toLowerCase()];
+  if(note){
+    const el = document.querySelector(`[data-note="${note}"]`);
+    noteOn(note, el);
+  }
+});
+document.addEventListener('keyup', e=>{
+  const note = KEY_MAP[e.key.toLowerCase()];
+  if(note){
+    const el = document.querySelector(`[data-note="${note}"]`);
+    noteOff(note, el);
+  }
+});
+
+document.getElementById('octUp').addEventListener('click', ()=>{
+  if(baseOctave < 7){ baseOctave++; buildKeyboard(); }
+});
+document.getElementById('octDown').addEventListener('click', ()=>{
+  if(baseOctave > 0){ baseOctave--; buildKeyboard(); }
+});
+</script>
 </body>
 </html>
