@@ -79,7 +79,7 @@
 <body>
 
 <h1>Note Player</h1>
-<div class="sub">音名と長さを1行ずつ入力して再生。コメントアウト</div>
+<div class="sub">音名と長さを1行ずつ入力して再生。</div>
 
 <div class="panel">
   <div class="row">
@@ -99,17 +99,50 @@
   </div>
 
   <div class="editor-wrap">
-    <pre class="highlight-layer" id="highlightLayer" aria-hidden="true"></pre><textarea id="score" spellcheck="false">C4 1
-E4 1
-G4 2
+    <pre class="highlight-layer" id="highlightLayer" aria-hidden="true"></pre><textarea id="score" spellcheck="false">// ==== Note Player 使い方 ====
+// 1行につき「音名 長さ」を書きます(半角スペース区切り)
+// 音名: C4 / D#4 / Gb5 のようにアルファベット+シャープ(#)またはフラット(b)+オクターブ番号
+// 長さ: BPMに対する拍数(例 1 や 0.5)、または末尾にsを付けて秒数指定(例 0.5s)
+// 休符: R または rest
+// コメント: 行頭が # または // の行は無視されます。行の途中からの // も同様です
+// キーボードで音を鳴らし比べながら、この形式で書き起こしていけます
+
+G6 1
+F#6 1
+D6 0.75
+G5 0.25
+D6 0.5
+D6 0.5
 R 0.5
-G3 1
-C4 1
-E4 1
-G4 2
-// ここはコメント。再生時は無視されます
-# こう書いてもコメントになります
-A4 0.5 // 行末コメントもOK</textarea>
+E6 0.5
+R 0.5
+G5 2
+D5 0.25
+E5 0.25
+G5 0.5
+D6 1
+C6 1
+B5 0.75
+A5 0.25
+G5 0.5
+D6 1
+C6 0.5
+D6 0.5
+G6 1.5
+F#6 0.5
+G6 0.25
+R 0.25
+D6 3
+R 1
+D6 0.5
+C6 0.5
+D6 0.5
+G6 1.5
+F#6 0.5
+G6 0.25
+R 0.25
+D6 3
+R 1</textarea>
   </div>
 
   <div class="row" style="margin-top:10px;">
